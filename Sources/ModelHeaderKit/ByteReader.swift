@@ -78,20 +78,27 @@ public final class ByteReader {
     /// Returns exactly n bytes or throws `truncated`; n is validated before any allocation.
     public func bytes(_ n: UInt64) throws -> [UInt8] {
         guard n <= remaining else { throw ModelHeaderError.truncated(offset: size) }
-        let count = Int(n)
-        let end = offset + n
-        if end > bufferStart + UInt64(buffer.count) || offset < bufferStart {
-            if count >= Self.chunk {
-                let out = try fetch(offset, count)
-                offset = end
-                return out
-            }
+        if n >= UInt64(Self.chunk), !buffered(n) {
+            let out = try fetch(offset, Int(n))
+            offset += n
+            return out
+        }
+        let start = try advance(n)
+        return Array(buffer[start..<start + Int(n)])
+    }
+
+    private func buffered(_ n: UInt64) -> Bool { offset >= bufferStart && offset + n <= bufferStart + UInt64(buffer.count) }
+
+    /// For n below the chunk size: makes [offset, offset + n) buffered, moves past it and returns its buffer index.
+    private func advance(_ n: UInt64) throws -> Int {
+        guard n <= remaining else { throw ModelHeaderError.truncated(offset: size) }
+        if !buffered(n) {
             bufferStart = offset
             buffer = try fetch(offset, Int(min(UInt64(Self.chunk), remaining)))
         }
         let start = Int(offset - bufferStart)
-        offset = end
-        return Array(buffer[start..<start + count])
+        offset += n
+        return start
     }
 
     public func seek(to position: UInt64) throws {
@@ -104,12 +111,16 @@ public final class ByteReader {
         offset += n
     }
 
-    public func u8() throws -> UInt8 { try bytes(1)[0] }
+    public func u8() throws -> UInt8 { buffer[try advance(1)] }
     public func u16() throws -> UInt16 { UInt16(truncatingIfNeeded: try le(2)) }
     public func u32() throws -> UInt32 { UInt32(truncatingIfNeeded: try le(4)) }
     public func u64() throws -> UInt64 { try le(8) }
 
     private func le(_ n: UInt64) throws -> UInt64 {
-        try bytes(n).reversed().reduce(0) { $0 << 8 | UInt64($1) }
+        // Straight from the buffer: integer reads run once per array item, so they must not allocate.
+        let start = try advance(n)
+        var v: UInt64 = 0
+        for i in (start..<start + Int(n)).reversed() { v = v << 8 | UInt64(buffer[i]) }
+        return v
     }
 }

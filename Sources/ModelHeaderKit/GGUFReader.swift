@@ -21,11 +21,12 @@ public enum GGUFValueType: UInt32, Sendable, CaseIterable {
     public var name: String { String(describing: self) }
 }
 
-public indirect enum GGUFValue: Sendable, Equatable {
+public enum GGUFValue: Sendable, Equatable {
     case uint8(UInt8), int8(Int8), uint16(UInt16), int16(Int16), uint32(UInt32), int32(Int32)
     case float32(Float), bool(Bool), string(String), uint64(UInt64), int64(Int64), float64(Double)
-    /// `items` holds at most `Limits.maxArrayItemsKept` entries; `count` is the real length.
-    case array(itemType: GGUFValueType, count: UInt64, items: [GGUFValue])
+    /// `items` holds at most `Limits.maxArrayItemsKept` entries (fewer once the file's
+    /// `Limits.maxArrayItemsKeptPerFile` budget is spent); `count` is the real length.
+    indirect case array(itemType: GGUFValueType, count: UInt64, items: [GGUFValue])
 
     public var type: GGUFValueType {
         switch self {
@@ -78,8 +79,8 @@ public indirect enum GGUFValue: Sendable, Equatable {
         case .bool(let v): v ? "true" : "false"
         case .string(let s): s
         case .array(let t, let count, let items):
-            "[\(count) × \(t.name)] " + items.map { $0.type == .string ? "\"\($0.display)\"" : $0.display }.joined(separator: ", ")
-                + (UInt64(items.count) < count ? ", …" : "")
+            "[\(count) × \(t.name)] " + (items.map { $0.type == .string ? "\"\($0.display)\"" : $0.display }
+                + (UInt64(items.count) < count ? ["…"] : [])).joined(separator: ", ")
         }
     }
 }
@@ -190,6 +191,7 @@ public enum GGUFReader {
         let r: ByteReader
         var stringBytes: UInt64 = 0
         var itemsVisited: UInt64 = 0
+        var itemsKept: UInt64 = 0
 
         mutating func string() throws -> String {
             let n = try r.u64()
@@ -232,7 +234,9 @@ public enum GGUFReader {
             guard count <= r.remaining / itemType.minSize else { throw ModelHeaderError.truncated(offset: r.size) }
             itemsVisited += count
             guard itemsVisited <= Limits.maxArrayItemsVisited else { throw ModelHeaderError.tooManyArrayItems }
-            let kept = min(count, UInt64(Limits.maxArrayItemsKept))
+            // Reserved before recursing, so nested arrays draw from what is left of the per-file budget.
+            let kept = min(count, UInt64(Limits.maxArrayItemsKept), Limits.maxArrayItemsKeptPerFile - itemsKept)
+            itemsKept += kept
             var items: [GGUFValue] = []
             for _ in 0..<kept { items.append(try value(itemType, depth: depth)) }
             let rest = count - kept

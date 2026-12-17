@@ -135,6 +135,36 @@ import Testing
         rejects(.tooManyArrayItems) { try gguf(b.bytes) }
     }
 
+    @Test func keptItemsBudgetIsPerFile() throws {
+        // 8-wide arrays nested 5 deep: a per-array limit alone would keep 8 + 64 + 512 + 4,096 + 32,768 values.
+        func tree(_ d: Int) -> GGUFValue {
+            d == 0 ? .array(itemType: .uint8, count: 8, items: (0..<8).map { .uint8(UInt8($0)) })
+                : .array(itemType: .array, count: 8, items: (0..<8).map { _ in tree(d - 1) })
+        }
+        func kept(_ v: GGUFValue) -> UInt64 {
+            guard case .array(_, _, let items) = v else { return 0 }
+            return items.reduce(UInt64(items.count)) { $0 + kept($1) }
+        }
+        let f = try gguf(GGUFBuilder.file(metadata: [("k", tree(4)), ("after", .uint32(7))], tensors: [], withData: false))
+        #expect(kept(f.metadata[0].value) <= Limits.maxArrayItemsKeptPerFile)
+        #expect(f["after"] == .uint32(7))  // the values past the budget were skipped, not lost track of
+        guard case .array(_, let count, let items) = f.metadata[0].value else { Issue.record("not an array"); return }
+        #expect(count == 8 && items.count == 8)
+    }
+
+    @Test func skippedStringsAreCheap() throws {
+        // Worst case per byte for the visit limit: empty strings, 8 bytes each, every one a loop iteration.
+        let n = 1_000_000
+        var b = header(kvs: 1); b.string("k"); b.u32(GGUFValueType.array.rawValue); b.u32(GGUFValueType.string.rawValue); b.u64(UInt64(n))
+        b.raw([UInt8](repeating: 0, count: 8 * n))
+        let start = ContinuousClock.now
+        let f = try gguf(b.bytes)
+        let elapsed = ContinuousClock.now - start
+        guard case .array(_, let count, _) = f.metadata[0].value else { Issue.record("not an array"); return }
+        #expect(count == UInt64(n))
+        #expect(elapsed < .seconds(2))  // debug build; a release build takes a few tens of milliseconds
+    }
+
     @Test func stringBudgetExceeded() {
         let per = Int(Limits.maxStringLength)
         let count = Int(Limits.maxTotalStringBytes) / per + 1

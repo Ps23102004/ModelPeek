@@ -7,8 +7,13 @@ public enum Limits {
     public static let maxTotalStringBytes: UInt64 = 64 << 20
     /// Array items kept per array; the rest are counted and skipped (e.g. a 150,000-entry token list).
     public static let maxArrayItemsKept = 8
-    /// Array items visited (kept or skipped) in one file, so a hostile file cannot make us loop for minutes.
-    public static let maxArrayItemsVisited: UInt64 = 20_000_000
+    /// Array items kept in one file, nested items included. Without it, 8-wide arrays nested 8 deep would keep
+    /// 8 + 8² + … + 8⁸ ≈ 19 M values. 1,024 still shows the first 8 items of 128 top-level arrays.
+    public static let maxArrayItemsKeptPerFile: UInt64 = 1_024
+    /// Array items visited (kept or skipped) in one file, so a hostile file cannot make us loop for long. Real
+    /// headers hold about 1.5 M at most (tokens, scores, types and merges of a 262 K vocab); 4 M empty strings
+    /// take about 0.1 s of CPU in a release build.
+    public static let maxArrayItemsVisited: UInt64 = 4_000_000
     /// Nesting depth of arrays inside arrays.
     public static let maxArrayDepth = 8
     /// Metadata key/value pairs in one GGUF file.
