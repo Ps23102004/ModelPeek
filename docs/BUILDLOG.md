@@ -10,6 +10,7 @@ Times are local wall-clock (HH:MM:SS) on the build day.
 | B4 | 15:11:07 | 15:11:19 | pass after 1 fix | 1 | 8 safetensors tests; first run failed to compile (Swift type-checker timeout on one #expect arithmetic expression), split the expression |
 | B5 | 15:12:22 | 15:12:42 | pass (first try) | 0 | 32 malformed-input tests incl. every-offset truncation loops (GGUF and safetensors), UInt64.max lengths/counts, overflow, invalid JSON/UTF-8, deep nesting, 5,000 seeded random/mutated inputs, each case timed < 1 s, peak RSS < 512 MB. The memory test was tightened (re-running the lying-length cases itself) before the check was counted, not after a failure |
 | B6 | 15:13:19 | 15:13:33 | pass after 1 fix | 1 | 8 renderer tests; first run failed because one test expected "139.8 K" while the formatter (and another test) use "140 K" for 3-digit values; fixed the test expectation |
+| B7 | 15:13:54 | 15:14:34 | pass (first try) | 0 | Acceptance commands 2-5 pass. Extra read-only checks: llama.cpp `llama-gguf` reads the make-fixture GGUF without error; six real GGUF/safetensors files (up to 22 GB) parse in 0.01-0.5 s (debug build) with 9-20 MB peak RSS |
 
 ## Deviations from the plan
 - The fixture writers (GGUFBuilder, SafetensorsBuilder, SampleModels) live in Sources/ModelHeaderKit/FixtureBuilder.swift instead of only in the test target, because the CLI `make-fixture` command needs them and an executable cannot import a test target. Tests/ModelHeaderKitTests/FixtureBuilder.swift holds the test-only fixtures.
