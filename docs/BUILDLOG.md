@@ -6,6 +6,7 @@ Times are local wall-clock (HH:MM:SS) on the build day.
 |---|---|---|---|---|---|
 | B1 | 15:01:10 | 15:05:28 | pass (first try) | 0 | Facts from local llama.cpp b13151 source, ggml gguf.md, safetensors README, macOS SDK headers and Xcode 27.3 QL template |
 | B2 | 15:07:44 | 15:09:00 | pass (first try) | 0 | swift build + swift test (1 placeholder test) pass |
+| B3 | 15:09:16 | 15:10:53 | pass (first try) | 0 | 15 GGUF tests: every value type, nested array, 100k string array counted (8 kept), 5 mixed tensors, exact params/histogram/bpw. Summary.swift and the safetensors reader code were written here too because the summary needs both |
 
 ## Deviations from the plan
 - The fixture writers (GGUFBuilder, SafetensorsBuilder, SampleModels) live in Sources/ModelHeaderKit/FixtureBuilder.swift instead of only in the test target, because the CLI `make-fixture` command needs them and an executable cannot import a test target. Tests/ModelHeaderKitTests/FixtureBuilder.swift holds the test-only fixtures.

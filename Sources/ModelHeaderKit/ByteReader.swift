@@ -94,6 +94,11 @@ public final class ByteReader {
         return Array(buffer[start..<start + count])
     }
 
+    public func seek(to position: UInt64) throws {
+        guard position <= size else { throw ModelHeaderError.truncated(offset: size) }
+        offset = position
+    }
+
     public func skip(_ n: UInt64) throws {
         guard n <= remaining else { throw ModelHeaderError.truncated(offset: size) }
         offset += n

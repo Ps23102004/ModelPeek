@@ -153,3 +153,109 @@ public enum GGMLType: UInt32, Sendable, CaseIterable {
     /// Display name for any raw id, including unknown ones.
     public static func name(_ raw: UInt32) -> String { GGMLType(rawValue: raw)?.name ?? "type \(raw)" }
 }
+
+/// Parses the GGUF header, metadata and tensor infos. Never reads the tensor data section.
+public enum GGUFReader {
+    public static func read(_ r: ByteReader) throws -> GGUFFile {
+        guard try r.bytes(4) == Array("GGUF".utf8) else { throw ModelHeaderError.badMagic }
+        let version = try r.u32()
+        switch version {
+        case 2, 3: break
+        case _ where [2, 3].contains(version.byteSwapped): throw ModelHeaderError.bigEndian
+        default: throw ModelHeaderError.unsupportedVersion(version)
+        }
+        let tensorCount = try r.u64()
+        let kvCount = try r.u64()
+        guard kvCount <= Limits.maxMetadataCount else { throw ModelHeaderError.tooManyMetadata(kvCount) }
+        guard tensorCount <= Limits.maxTensorCount else { throw ModelHeaderError.tooManyTensors(tensorCount) }
+
+        var p = Parser(r: r)
+        var metadata: [(key: String, value: GGUFValue)] = []
+        for _ in 0..<kvCount {
+            let key = try p.string()
+            metadata.append((key, try p.value(try p.valueType(), depth: 0)))
+        }
+        var tensors: [GGUFTensorInfo] = []
+        for _ in 0..<tensorCount {
+            let name = try p.string()
+            let nDims = try r.u32()
+            guard nDims <= Limits.maxTensorDims else { throw ModelHeaderError.tooManyDims(nDims) }
+            let dims = try (0..<nDims).map { _ in try r.u64() }
+            tensors.append(GGUFTensorInfo(name: name, dims: dims, type: try r.u32(), offset: try r.u64()))
+        }
+        return GGUFFile(version: version, metadata: metadata, tensors: tensors)
+    }
+
+    private struct Parser {
+        let r: ByteReader
+        var stringBytes: UInt64 = 0
+        var itemsVisited: UInt64 = 0
+
+        mutating func string() throws -> String {
+            let n = try r.u64()
+            guard n <= Limits.maxStringLength else { throw ModelHeaderError.stringTooLong(n) }
+            stringBytes += n
+            guard stringBytes <= Limits.maxTotalStringBytes else { throw ModelHeaderError.stringBudgetExceeded }
+            // Invalid UTF-8 is replaced with U+FFFD rather than rejected: the rest of the header is still useful.
+            return String(decoding: try r.bytes(n), as: UTF8.self)
+        }
+
+        func valueType() throws -> GGUFValueType {
+            let raw = try r.u32()
+            guard let t = GGUFValueType(rawValue: raw) else { throw ModelHeaderError.unknownValueType(raw) }
+            return t
+        }
+
+        mutating func value(_ t: GGUFValueType, depth: Int) throws -> GGUFValue {
+            switch t {
+            case .uint8: return .uint8(try r.u8())
+            case .int8: return .int8(Int8(bitPattern: try r.u8()))
+            case .uint16: return .uint16(try r.u16())
+            case .int16: return .int16(Int16(bitPattern: try r.u16()))
+            case .uint32: return .uint32(try r.u32())
+            case .int32: return .int32(Int32(bitPattern: try r.u32()))
+            case .float32: return .float32(Float(bitPattern: try r.u32()))
+            case .bool: return .bool(try r.u8() != 0)
+            case .string: return .string(try string())
+            case .uint64: return .uint64(try r.u64())
+            case .int64: return .int64(Int64(bitPattern: try r.u64()))
+            case .float64: return .float64(Double(bitPattern: try r.u64()))
+            case .array: return try array(depth: depth + 1)
+            }
+        }
+
+        mutating func array(depth: Int) throws -> GGUFValue {
+            guard depth <= Limits.maxArrayDepth else { throw ModelHeaderError.nestingTooDeep }
+            let itemType = try valueType()
+            let count = try r.u64()
+            // Each item needs at least minSize bytes, so a count the file cannot hold is rejected before looping.
+            guard count <= r.remaining / itemType.minSize else { throw ModelHeaderError.truncated(offset: r.size) }
+            itemsVisited += count
+            guard itemsVisited <= Limits.maxArrayItemsVisited else { throw ModelHeaderError.tooManyArrayItems }
+            let kept = min(count, UInt64(Limits.maxArrayItemsKept))
+            var items: [GGUFValue] = []
+            for _ in 0..<kept { items.append(try value(itemType, depth: depth)) }
+            let rest = count - kept
+            if let size = itemType.fixedSize {
+                try r.skip(rest * size)  // cannot overflow: rest * size <= remaining
+            } else {
+                for _ in 0..<rest { try skip(itemType, depth: depth) }
+            }
+            return .array(itemType: itemType, count: count, items: items)
+        }
+
+        /// Skips a string or array without storing it.
+        mutating func skip(_ t: GGUFValueType, depth: Int) throws {
+            if t == .string { try r.skip(try r.u64()); return }
+            guard depth + 1 <= Limits.maxArrayDepth else { throw ModelHeaderError.nestingTooDeep }
+            let itemType = try valueType()
+            let count = try r.u64()
+            guard count <= r.remaining / itemType.minSize else { throw ModelHeaderError.truncated(offset: r.size) }
+            itemsVisited += count
+            guard itemsVisited <= Limits.maxArrayItemsVisited else { throw ModelHeaderError.tooManyArrayItems }
+            if let size = itemType.fixedSize { try r.skip(count * size) } else {
+                for _ in 0..<count { try skip(itemType, depth: depth + 1) }
+            }
+        }
+    }
+}
