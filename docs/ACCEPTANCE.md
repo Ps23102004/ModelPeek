@@ -13,6 +13,7 @@ Output is pasted as produced; SwiftPM build-progress lines are trimmed and the h
 | 6 | `make build` | PASS |
 | 7 | `make install` + `pluginkit` lists the extension (one line) | PASS |
 | 8 | `mdls` shows the declared type, not `dyn.*` | PASS |
+| re-run | After the review fixes: criteria 1 to 6 re-run and PASS (73 tests, `--json` valid, 0 `<script`, exit 1, `make build` exit 0) | 7, 8 and manual not re-run: the extension sources are unchanged, so the installed app still carries the parser from before the fixes |
 | manual | Finder: select file, press Space, preview in under 1 s | Not run (developer check). `qlmanage -p` showed the preview for both fixtures and a real 1.85 GB GGUF, window up about 0.85 s after launching `qlmanage`. |
 
 ```

@@ -24,14 +24,14 @@ These two are the extension's HTML (`modelpeek mp-demo.gguf --html`) rendered in
 - Tensor-type mix: tensors, parameters, share and bits per weight per type, plus the average bits per weight
 - Context length, embedding size, layer count, vocab size, tokenizer model
 - The embedded chat template, in a scrollable block
-- File size and the full raw metadata list (long values clipped to 512 characters; large arrays show their length and first 8 items)
+- File size and the full raw metadata list (long values clipped to 512 characters; large arrays show their length and first 8 items, up to 1,024 kept items per file)
 
 What it deliberately does not do: load tensor data, estimate memory or "will it fit", render or run the chat template,
 download anything, talk to Hugging Face, or edit files. There is no network access at all.
 
 ## Install (build from source)
 
-Requires macOS 14+, Xcode 16 or newer and [XcodeGen](https://github.com/yonaskolb/XcodeGen) (`brew install xcodegen`).
+Requires macOS 14+, Xcode with Swift 6 (built and tested only with Xcode 27.3) and [XcodeGen](https://github.com/yonaskolb/XcodeGen) (`brew install xcodegen`).
 
 ```sh
 git clone https://github.com/Ps23102004/ModelPeek.git
@@ -79,8 +79,8 @@ Tensor types
 ```
 
 Unreadable files exit with status 1 and a one-line error, e.g. `modelpeek: mp-bad.gguf: not a GGUF or safetensors file`.
-Strings from the file are escaped before they reach the terminal (control characters, bidi overrides), so a crafted
-file cannot inject terminal escape sequences.
+In text and `--json` output, control characters (C0, DEL, C1) and bidi overrides from the file are escaped, so a
+crafted file cannot inject terminal escape sequences. `--html` output is escaped for a browser, not a terminal.
 
 ## Using ModelHeaderKit
 
@@ -99,32 +99,37 @@ Lower-level access: `GGUFReader.read(_:)` and `SafetensorsReader.read(_:)` over 
 
 ## Known limitations
 
-These come from an independent code review and are being fixed:
-- The "8 items kept" limit applies per array, so deeply nested arrays in a crafted file can keep far more values than intended.
-- A safetensors header close to the 100 MB cap is copied and parsed several times, so memory use can spike.
-- A single string over 1 MiB makes the whole preview fail instead of being clipped.
-- JSON output escapes ASCII control characters but passes DEL, C1 and bidi characters through unchanged.
+- A safetensors header is parsed into a Foundation object graph several times its size: a header near the 16 MiB cap
+  (150,000 tensors) peaked at about 110 MB in the CLI. Memory is bounded by the caps, not small.
+- Going over a hard limit (table below), or a key or tensor name over 1 MiB, fails the whole preview with an error
+  instead of showing what was read so far. Over-long metadata values are clipped and marked instead.
+- Tensor data offsets are not checked against the file size, so a truncated download previews like a complete file.
+- Duplicate GGUF keys are accepted (the first one wins); duplicate keys in a safetensors header are resolved silently.
+- `--html` output passes control characters through unchanged (it is meant for a browser), so do not print it to a
+  terminal for an untrusted file.
+- `modelpeek make-fixture <path>` overwrites an existing file at that path.
 - The Finder Space-bar preview has not been checked by hand on every macOS version, and the demo gif is a placeholder.
 
 ## Safety design
 
 - **Header-only reads.** A buffered `ByteReader` reads the ranges the parser asks for from a file handle; tensor data is never read and the file is never loaded whole.
-- **No trust in length fields.** Every length and count is checked against a limit and against the bytes actually left in the file before anything is allocated or looped over. Lying files give a typed `ModelHeaderError` instead of a crash. The limits bound memory and time but are not tight: a crafted file of a few tens of MB can still make the parser keep or visit millions of values, and a safetensors header (up to 100 MB) is held in memory several times.
-- **Escaped output.** The HTML page has inline CSS only: no script, no images, no remote resources, and every value from the file is HTML-escaped. CLI text output escapes control and bidi characters.
+- **No trust in length fields.** Every length and count is checked against a limit and against the bytes actually left in the file before anything is allocated or looped over. Lying files give a typed `ModelHeaderError` instead of a crash. At most 1,024 array items are kept per file and 4 M visited; a safetensors header (up to 16 MiB) is read once and parsed in place.
+- **Escaped output.** The HTML page has inline CSS only: no script, no images, no remote resources, and every value from the file is HTML-escaped. CLI text and JSON output escape control and bidi characters.
 - **Sandboxed extension.** The Quick Look extension runs in the App Sandbox with read access only to the file being previewed.
-- **Tests.** 67 tests, including truncation at every byte offset, `UInt64.max` lengths and counts, overflowing shapes, invalid JSON and UTF-8, deep nesting and 5,000 seeded random and mutated files, with time and memory bounds asserted per case (a generous 512 MB ceiling for the largest ones, not a tight limit).
+- **Tests.** 73 tests, including truncation at every byte offset, `UInt64.max` lengths and counts, overflowing shapes, invalid JSON and UTF-8, deep nesting, the per-file kept-items budget, clipped strings and 5,000 seeded random and mutated files. Most hostile cases assert a one-second bound; the 5,000 random and mutated files are not timed one by one (the mutated ones share a 10-second bound), and memory is only checked against a generous 512 MB process ceiling, not a tight limit.
 
 | Limit | Value |
 |---|---|
-| Longest string kept (`maxStringLength`) | 1 MiB |
+| Longest key or tensor name; bytes kept of a longer value (`maxStringLength`) | 1 MiB (longer values are clipped and marked) |
 | All metadata strings together (`maxTotalStringBytes`) | 64 MiB |
 | Array items kept per array (`maxArrayItemsKept`) | 8 (the rest are counted and skipped) |
-| Array items visited per file (`maxArrayItemsVisited`) | 20,000,000 |
+| Array items kept per file, nested ones included (`maxArrayItemsKeptPerFile`) | 1,024 |
+| Array items visited per file (`maxArrayItemsVisited`) | 4,000,000 |
 | Array nesting depth (`maxArrayDepth`) | 8 |
 | Metadata entries (`maxMetadataCount`) | 4,096 |
 | Tensors (`maxTensorCount`) | 200,000 |
 | Dimensions per GGUF tensor (`maxTensorDims`) | 4 |
-| safetensors JSON header (`maxSafetensorsHeader`) | 100 MB |
+| safetensors JSON header (`maxSafetensorsHeader`) | 16 MiB |
 
 ## Format support
 

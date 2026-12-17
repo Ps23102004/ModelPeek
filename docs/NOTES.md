@@ -78,7 +78,7 @@ Facts the code relies on, checked against primary sources before coding (task B1
 ## safetensors layout
 - `uint64` little-endian N, then N bytes of UTF-8 JSON object, then the tensor bytes.
 - Keys are tensor names mapping to `{"dtype", "shape", "data_offsets": [begin, end]}`; optional `"__metadata__"` is a string-to-string map.
-- The header may be padded with trailing spaces (0x20). The reference implementation caps N at 100 MB.
+- The header may be padded with trailing spaces (0x20). The reference implementation caps N at 100 MB; ModelPeek caps it at 16 MiB for previews.
 - dtypes: BOOL, U8, I8, F8_E5M2, F8_E4M3, I16, U16, F16, BF16, I32, U32, F32, F64, I64, U64 (plus newer F4/F6 types; unknown ones are shown as-is).
 
 ## Quick Look preview extension (data-based)
@@ -101,7 +101,7 @@ Facts the code relies on, checked against primary sources before coding (task B1
   - `io.github.modelpeek.gguf`: conforms to `public.data`, filename extension `gguf`.
   - `io.github.modelpeek.safetensors`: conforms to `public.data`, filename extension `safetensors`.
   The extension lists these two in `QLSupportedContentTypes`. If another app declares an exported type for the same extension,
-  that one wins; the fix is to add its identifier to `QLSupportedContentTypes` (see Known risks in the README).
+  that one wins; the fix is to add its identifier to `QLSupportedContentTypes` (see Known gaps in the README).
 
 ## Install check (B9) findings
 - After `make install`, `mdls -name kMDItemContentType` on a freshly written `.gguf` / `.safetensors` file reports
