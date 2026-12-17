@@ -1,6 +1,14 @@
 import Foundation
 
 extension Format {
+    /// C0 controls, DEL, C1 controls and bidi override/isolate marks: what no output may pass through raw.
+    public static func isControlOrBidi(_ c: Unicode.Scalar) -> Bool {
+        switch c.value {
+        case 0x00...0x1F, 0x7F...0x9F, 0x200E, 0x200F, 0x202A...0x202E, 0x2066...0x2069: true
+        default: false
+        }
+    }
+
     /// Makes a file-derived string safe to print to a terminal: C0 controls (including newline and tab), DEL,
     /// C1 controls and bidi override/isolate marks become visible escapes, so a crafted file cannot move the
     /// cursor, set the window title, write the clipboard or reorder the text around it.
@@ -12,10 +20,25 @@ extension Format {
             case 0x09: out += "\\t"
             case 0x0D: out += "\\r"
             case 0x1B: out += "\\e"
-            case 0x00...0x1F, 0x7F...0x9F: out += String(format: "\\x%02x", c.value)
-            case 0x200E, 0x200F, 0x202A...0x202E, 0x2066...0x2069: out += String(format: "\\u{%04x}", c.value)
-            default: out.unicodeScalars.append(c)
+            case _ where !isControlOrBidi(c): out.unicodeScalars.append(c)
+            case 0x00...0xFF: out += String(format: "\\x%02x", c.value)
+            default: out += String(format: "\\u{%04x}", c.value)
             }
+        }
+        return out
+    }
+}
+
+extension ModelSummary {
+    /// Pretty-printed JSON for `modelpeek --json`. JSONEncoder escapes C0 controls; DEL, C1 and bidi marks
+    /// (the rest of `Format.isControlOrBidi`) are escaped here the same way. They can only occur inside
+    /// strings, so the result decodes to the same value.
+    public func json() -> String {
+        let enc = JSONEncoder()
+        enc.outputFormatting = [.prettyPrinted, .sortedKeys, .withoutEscapingSlashes]
+        var out = ""
+        for c in String(decoding: try! enc.encode(self), as: UTF8.self).unicodeScalars {
+            if c != "\n", Format.isControlOrBidi(c) { out += String(format: "\\u%04X", c.value) } else { out.unicodeScalars.append(c) }
         }
         return out
     }

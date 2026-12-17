@@ -43,6 +43,17 @@ import Testing
         #expect(String(decoding: data, as: UTF8.self).contains("u001b"))
     }
 
+    @Test func jsonOutputEscapesDELC1AndBidi() throws {
+        let s = try summary(Self.fixture())
+        let out = s.json()
+        let raw = out.unicodeScalars.filter { $0 != "\n" && Format.isControlOrBidi($0) }
+        #expect(raw.isEmpty, "\(raw.map { String($0.value, radix: 16) })")
+        #expect(out.contains(#"\u009B31m\u007F\u202Egnp.exe"#))
+        // Still valid JSON that decodes to the original strings.
+        let back = try JSONDecoder().decode(ModelSummary.self, from: Data(out.utf8))
+        #expect(back.name == s.name)
+    }
+
     @Test func htmlRendersSameFixtureEscaped() throws {
         let html = HTMLRenderer.render(try summary(Self.fixture()))
         #expect(html.contains("nameA"))

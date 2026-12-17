@@ -35,9 +35,7 @@ let summary: ModelSummary
 do { summary = try ModelSummary.load(contentsOf: url) } catch { fail(Format.terminalSafe("\(url.lastPathComponent): \(error)")) }
 
 if flags.contains("--json") {
-    let enc = JSONEncoder()
-    enc.outputFormatting = [.prettyPrinted, .sortedKeys, .withoutEscapingSlashes]
-    print(String(decoding: try! enc.encode(summary), as: UTF8.self))
+    print(summary.json())
 } else if flags.contains("--html") {
     print(HTMLRenderer.render(summary), terminator: "")
 } else {
