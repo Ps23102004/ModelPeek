@@ -25,6 +25,9 @@ install: build
 	mkdir -p "$(INSTALL_DIR)"
 	rm -rf "$(INSTALL_DIR)/$(APP_NAME).app"
 	cp -R "$(APP)" "$(INSTALL_DIR)/"
+	# Xcode registers the copy in build/ too; drop it so Quick Look uses the installed one.
+	-pluginkit -r "$(APP)/$(APPEX)"
+	-$(LSREGISTER) -u "$(APP)"
 	$(LSREGISTER) -f -R "$(INSTALL_DIR)/$(APP_NAME).app"
 	pluginkit -a "$(INSTALL_DIR)/$(APP_NAME).app/$(APPEX)"
 	open -g -j "$(INSTALL_DIR)/$(APP_NAME).app"

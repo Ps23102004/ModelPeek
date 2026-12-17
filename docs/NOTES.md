@@ -102,3 +102,17 @@ Facts the code relies on, checked against primary sources before coding (task B1
   - `io.github.modelpeek.safetensors`: conforms to `public.data`, filename extension `safetensors`.
   The extension lists these two in `QLSupportedContentTypes`. If another app declares an exported type for the same extension,
   that one wins; the fix is to add its identifier to `QLSupportedContentTypes` (see Known risks in the README).
+
+## Install check (B9) findings
+- After `make install`, `mdls -name kMDItemContentType` on a freshly written `.gguf` / `.safetensors` file reports
+  `io.github.modelpeek.gguf` / `io.github.modelpeek.safetensors`, so the imported declarations are picked up.
+  Files on an external volume can still show a cached `dyn.*` value in Spotlight metadata; Quick Look resolves the
+  type through LaunchServices by extension and previews them anyway.
+- First install showed the extension registered from `build/…/ModelPeek.app`, not from `~/Applications`:
+  Xcode registers every app it builds with LaunchServices. Fix: `make install` now runs `pluginkit -r` and
+  `lsregister -u` on the build copy, then `pluginkit -mAvvv` shows the `~/Applications` path.
+- The ad-hoc signed, sandboxed extension loads and reads the previewed file (including a 1.85 GB file on an external
+  volume) with only `app-sandbox` + `files.user-selected.read-only`; no extra entitlements were needed.
+- `qlmanage -p -o <dir>` (write preview to disk) crashes inside ExtensionFoundation ("key cannot be nil") for any
+  app-extension previewer, including Apple's own IPS preview extension, so it cannot be used to test data-based
+  extensions. Use `qlmanage -p <file>` (opens a preview window) instead.

@@ -110,7 +110,7 @@ public enum HTMLRenderer {
         td.share { position: relative; min-width: 120px; }
         td.share i { position: absolute; left: 0; top: 3px; bottom: 3px; background: var(--accent); opacity: .22; border-radius: 3px; }
         .meta td { font-family: ui-monospace, Menlo, monospace; font-size: 11px; word-break: break-all; }
-        .meta td:first-child { white-space: nowrap; word-break: normal; }
+        .meta td:first-child, .meta td:nth-child(2) { white-space: nowrap; word-break: normal; }
         pre { background: var(--card); border-radius: 8px; padding: 12px; max-height: 320px; overflow: auto;
               white-space: pre-wrap; word-break: break-word; font: 11px ui-monospace, Menlo, monospace; }
         .error { background: var(--card); border-radius: 8px; padding: 12px; }
