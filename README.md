@@ -34,7 +34,7 @@ download anything, talk to Hugging Face, or edit files. There is no network acce
 Requires macOS 14+, Xcode 16 or newer and [XcodeGen](https://github.com/yonaskolb/XcodeGen) (`brew install xcodegen`).
 
 ```sh
-git clone https://github.com/<your-username>/ModelPeek.git
+git clone https://github.com/Ps23102004/ModelPeek.git
 cd ModelPeek
 make install      # builds, copies ModelPeek.app to ~/Applications, registers the extension
 ```
@@ -85,7 +85,7 @@ file cannot inject terminal escape sequences.
 ## Using ModelHeaderKit
 
 ```swift
-// Package.swift: .package(url: "https://github.com/<your-username>/ModelPeek.git", branch: "main")
+// Package.swift: .package(url: "https://github.com/Ps23102004/ModelPeek.git", branch: "main")
 // target dependency: .product(name: "ModelHeaderKit", package: "ModelPeek")
 import ModelHeaderKit
 
