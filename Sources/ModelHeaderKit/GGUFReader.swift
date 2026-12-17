@@ -193,13 +193,21 @@ public enum GGUFReader {
         var itemsVisited: UInt64 = 0
         var itemsKept: UInt64 = 0
 
-        mutating func string() throws -> String {
+        /// Keys and tensor names over `maxStringLength` are an error. Values (`clip`) keep their first
+        /// `maxStringLength` bytes plus a marker and skip the rest, so one huge value does not sink the preview.
+        mutating func string(clip: Bool = false) throws -> String {
             let n = try r.u64()
-            guard n <= Limits.maxStringLength else { throw ModelHeaderError.stringTooLong(n) }
-            stringBytes += n
+            guard n <= Limits.maxStringLength || clip else { throw ModelHeaderError.stringTooLong(n) }
+            guard n <= r.remaining else { throw ModelHeaderError.truncated(offset: r.size) }
+            let kept = min(n, Limits.maxStringLength)
+            stringBytes += kept
             guard stringBytes <= Limits.maxTotalStringBytes else { throw ModelHeaderError.stringBudgetExceeded }
             // Invalid UTF-8 is replaced with U+FFFD rather than rejected: the rest of the header is still useful.
-            return String(decoding: try r.bytes(n), as: UTF8.self)
+            var s = String(decoding: try r.bytes(kept), as: UTF8.self)
+            guard kept < n else { return s }
+            try r.skip(n - kept)
+            if s.last == "\u{FFFD}" { s.removeLast() }  // a character cut in half by the clip
+            return s + "… [clipped: \(n) bytes]"
         }
 
         func valueType() throws -> GGUFValueType {
@@ -218,7 +226,7 @@ public enum GGUFReader {
             case .int32: return .int32(Int32(bitPattern: try r.u32()))
             case .float32: return .float32(Float(bitPattern: try r.u32()))
             case .bool: return .bool(try r.u8() != 0)
-            case .string: return .string(try string())
+            case .string: return .string(try string(clip: true))
             case .uint64: return .uint64(try r.u64())
             case .int64: return .int64(Int64(bitPattern: try r.u64()))
             case .float64: return .float64(Double(bitPattern: try r.u64()))

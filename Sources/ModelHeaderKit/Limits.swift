@@ -1,7 +1,8 @@
 /// Hard limits applied while parsing untrusted headers. Every length or count read from a file is
 /// checked against one of these, and against the bytes actually left in the file, before it is used.
 public enum Limits {
-    /// Longest single string kept from a GGUF file (keys, values, tensor names). Chat templates are far below this.
+    /// Longest GGUF key or tensor name (longer is an error), and the bytes kept of a longer value string, which is
+    /// clipped and marked instead. Chat templates are far below this.
     public static let maxStringLength: UInt64 = 1 << 20
     /// Total bytes of strings kept from one GGUF file.
     public static let maxTotalStringBytes: UInt64 = 64 << 20

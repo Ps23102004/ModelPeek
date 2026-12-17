@@ -27,7 +27,7 @@ public enum ModelHeaderError: Error, Equatable, CustomStringConvertible {
         case .unsupportedVersion(let v): "unsupported GGUF version \(v) (only v2 and v3 are supported)"
         case .bigEndian: "big-endian GGUF files are not supported"
         case .truncated(let o): "file is truncated or a length field points past the end (at byte \(o))"
-        case .stringTooLong(let n): "string length \(n) exceeds the limit of \(Limits.maxStringLength) bytes"
+        case .stringTooLong(let n): "key or tensor name length \(n) exceeds the limit of \(Limits.maxStringLength) bytes"
         case .stringBudgetExceeded: "metadata strings exceed \(Limits.maxTotalStringBytes) bytes in total"
         case .tooManyMetadata(let n): "metadata count \(n) exceeds the limit of \(Limits.maxMetadataCount)"
         case .tooManyTensors(let n): "tensor count \(n) exceeds the limit of \(Limits.maxTensorCount)"

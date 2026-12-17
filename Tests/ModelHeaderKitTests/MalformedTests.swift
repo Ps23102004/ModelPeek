@@ -65,6 +65,23 @@ import Testing
         rejects(.stringTooLong(Limits.maxStringLength + 1)) { try gguf(b.bytes) }
     }
 
+    @Test func longValueStringIsClippedNotFatal() throws {
+        // A value over the limit (e.g. a tokenizer JSON embedded as one string) is clipped and marked; the rest still parses.
+        let max = Int(Limits.maxStringLength), n = max + 10
+        var b = header(kvs: 2)
+        b.string("tokenizer.huggingface.json"); b.u32(GGUFValueType.string.rawValue)
+        // An "é" straddles the cut, so the kept bytes end in half a character, which is dropped.
+        b.u64(UInt64(n)); b.raw([UInt8](repeating: UInt8(ascii: "x"), count: max - 1) + [0xC3, 0xA9] + [UInt8](repeating: 0x79, count: 9))
+        b.string("after"); b.u32(GGUFValueType.uint32.rawValue); b.u32(7)
+        let f = try gguf(b.bytes)
+        let s = try #require(f.metadata[0].value.string)
+        #expect(s == String(repeating: "x", count: max - 1) + "… [clipped: \(n) bytes]")
+        #expect(f["after"] == .uint32(7))
+        // A length past the end of the file is still a structural error.
+        var c = header(kvs: 1); c.string("k"); c.u32(GGUFValueType.string.rawValue); c.u64(UInt64.max)
+        rejects(.truncated(offset: UInt64(c.bytes.count))) { try gguf(c.bytes) }
+    }
+
     @Test func stringLengthPastEndOfFile() {
         var b = header(kvs: 1); b.u64(100); b.raw(Array("short".utf8))
         rejects(.truncated(offset: UInt64(b.bytes.count))) { try gguf(b.bytes) }
