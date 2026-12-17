@@ -1,0 +1,110 @@
+import Foundation
+
+/// Errors for every way a header can be malformed. Parsing never traps on file content.
+public enum ModelHeaderError: Error, Equatable, CustomStringConvertible {
+    case unknownFormat
+    case badMagic
+    case unsupportedVersion(UInt32)
+    case bigEndian
+    case truncated(offset: UInt64)
+    case stringTooLong(UInt64)
+    case stringBudgetExceeded
+    case tooManyMetadata(UInt64)
+    case tooManyTensors(UInt64)
+    case tooManyArrayItems
+    case nestingTooDeep
+    case unknownValueType(UInt32)
+    case tooManyDims(UInt32)
+    case countOverflow
+    case headerTooLarge(UInt64)
+    case invalidHeader(String)
+    case io(String)
+
+    public var description: String {
+        switch self {
+        case .unknownFormat: "not a GGUF or safetensors file"
+        case .badMagic: "bad GGUF magic"
+        case .unsupportedVersion(let v): "unsupported GGUF version \(v) (only v2 and v3 are supported)"
+        case .bigEndian: "big-endian GGUF files are not supported"
+        case .truncated(let o): "file is truncated or a length field points past the end (at byte \(o))"
+        case .stringTooLong(let n): "string length \(n) exceeds the limit of \(Limits.maxStringLength) bytes"
+        case .stringBudgetExceeded: "metadata strings exceed \(Limits.maxTotalStringBytes) bytes in total"
+        case .tooManyMetadata(let n): "metadata count \(n) exceeds the limit of \(Limits.maxMetadataCount)"
+        case .tooManyTensors(let n): "tensor count \(n) exceeds the limit of \(Limits.maxTensorCount)"
+        case .tooManyArrayItems: "arrays hold more than \(Limits.maxArrayItemsVisited) items in total"
+        case .nestingTooDeep: "arrays nested deeper than \(Limits.maxArrayDepth) levels"
+        case .unknownValueType(let t): "unknown GGUF value type \(t)"
+        case .tooManyDims(let n): "tensor has \(n) dimensions (max \(Limits.maxTensorDims))"
+        case .countOverflow: "tensor shape overflows a 64-bit element count"
+        case .headerTooLarge(let n): "safetensors header of \(n) bytes exceeds the limit of \(Limits.maxSafetensorsHeader)"
+        case .invalidHeader(let why): "invalid safetensors header: \(why)"
+        case .io(let why): "read error: \(why)"
+        }
+    }
+}
+
+/// Bounded, buffered, little-endian reader over a file handle or in-memory bytes.
+/// Every read checks the requested size against the bytes left before touching memory.
+public final class ByteReader {
+    public let size: UInt64
+    public private(set) var offset: UInt64 = 0
+    private let fetch: (UInt64, Int) throws -> [UInt8]
+    private var buffer: [UInt8] = []
+    private var bufferStart: UInt64 = 0
+    private static let chunk = 64 * 1024
+
+    public var remaining: UInt64 { size - offset }
+
+    public init(bytes: [UInt8]) {
+        size = UInt64(bytes.count)
+        fetch = { off, n in Array(bytes[Int(off)..<Int(off) + n]) }
+    }
+
+    public convenience init(data: Data) { self.init(bytes: [UInt8](data)) }
+
+    /// Reads lazily from the handle; only the ranges the parser asks for are read.
+    public init(fileHandle: FileHandle) throws {
+        do { size = try fileHandle.seekToEnd() } catch { throw ModelHeaderError.io(error.localizedDescription) }
+        fetch = { off, n in
+            do {
+                try fileHandle.seek(toOffset: off)
+                let d = try fileHandle.read(upToCount: n) ?? Data()
+                guard d.count == n else { throw ModelHeaderError.truncated(offset: off + UInt64(d.count)) }
+                return [UInt8](d)
+            } catch let e as ModelHeaderError { throw e } catch { throw ModelHeaderError.io(error.localizedDescription) }
+        }
+    }
+
+    /// Returns exactly n bytes or throws `truncated`; n is validated before any allocation.
+    public func bytes(_ n: UInt64) throws -> [UInt8] {
+        guard n <= remaining else { throw ModelHeaderError.truncated(offset: size) }
+        let count = Int(n)
+        let end = offset + n
+        if end > bufferStart + UInt64(buffer.count) || offset < bufferStart {
+            if count >= Self.chunk {
+                let out = try fetch(offset, count)
+                offset = end
+                return out
+            }
+            bufferStart = offset
+            buffer = try fetch(offset, Int(min(UInt64(Self.chunk), remaining)))
+        }
+        let start = Int(offset - bufferStart)
+        offset = end
+        return Array(buffer[start..<start + count])
+    }
+
+    public func skip(_ n: UInt64) throws {
+        guard n <= remaining else { throw ModelHeaderError.truncated(offset: size) }
+        offset += n
+    }
+
+    public func u8() throws -> UInt8 { try bytes(1)[0] }
+    public func u16() throws -> UInt16 { UInt16(truncatingIfNeeded: try le(2)) }
+    public func u32() throws -> UInt32 { UInt32(truncatingIfNeeded: try le(4)) }
+    public func u64() throws -> UInt64 { try le(8) }
+
+    private func le(_ n: UInt64) throws -> UInt64 {
+        try bytes(n).reversed().reduce(0) { $0 << 8 | UInt64($1) }
+    }
+}
