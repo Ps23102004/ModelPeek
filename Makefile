@@ -4,7 +4,7 @@ BUILD_DIR   := build
 APP         := $(BUILD_DIR)/Build/Products/Release/$(APP_NAME).app
 APPEX       := Contents/PlugIns/ModelPeekPreview.appex
 INSTALL_DIR := $(HOME)/Applications
-JOBS        ?= 4
+JOBS        ?= 2
 LSREGISTER  := /System/Library/Frameworks/CoreServices.framework/Frameworks/LaunchServices.framework/Support/lsregister
 
 .PHONY: test build install uninstall clean
