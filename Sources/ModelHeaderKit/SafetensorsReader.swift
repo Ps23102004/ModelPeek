@@ -34,10 +34,13 @@ public enum SafetensorsReader {
     public static func read(_ r: ByteReader) throws -> SafetensorsFile {
         let n = try r.u64()
         guard n <= Limits.maxSafetensorsHeader else { throw ModelHeaderError.headerTooLarge(n) }
-        let raw = Data(try r.bytes(n))  // throws truncated if n is larger than the file
-        guard String(data: raw, encoding: .utf8) != nil else { throw ModelHeaderError.invalidHeader("not valid UTF-8") }
+        // One copy of the header (throws truncated if n is larger than the file), parsed in place. JSONSerialization
+        // rejects invalid UTF-8 itself, so the encoding is only checked to name the error.
+        let raw = try r.data(n)
         let json: Any
-        do { json = try JSONSerialization.jsonObject(with: raw) } catch { throw ModelHeaderError.invalidHeader("not valid JSON") }
+        do { json = try JSONSerialization.jsonObject(with: raw) } catch {
+            throw ModelHeaderError.invalidHeader(String(data: raw, encoding: .utf8) == nil ? "not valid UTF-8" : "not valid JSON")
+        }
         guard let top = json as? [String: Any] else { throw ModelHeaderError.invalidHeader("top level is not an object") }
         guard UInt64(top.count) <= Limits.maxTensorCount + 1 else { throw ModelHeaderError.tooManyTensors(UInt64(top.count)) }
 

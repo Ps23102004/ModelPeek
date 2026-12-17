@@ -192,12 +192,33 @@ import Testing
         rejects(.headerTooLarge(Limits.maxSafetensorsHeader + 1)) { try summary(c.bytes) }
     }
 
+    @Test func safetensorsHeaderCapIsPreviewSized() {
+        // Pinned: above 16 MiB the length alone is rejected, before the header is read or parsed.
+        var b = GGUFBuilder(); b.u64((16 << 20) + 1); b.raw(Array("{}".utf8))
+        rejects(.headerTooLarge((16 << 20) + 1)) { try summary(b.bytes) }
+    }
+
+    @Test func safetensorsMultiMegabyteHeaderReadOnce() throws {
+        // 40,000 tensors, a header of about 4 MB: parsed in time, and fetched from the source exactly once.
+        let tensors = (0..<40_000).map { (name: "model.layers.\($0 / 64).experts.\($0 % 64).w", dtype: "BF16", shape: [64, 32]) }
+        let bytes = SafetensorsBuilder.file(tensors: tensors, withData: false)
+        let r = ByteReader(bytes: bytes)
+        let start = ContinuousClock.now
+        let f = try SafetensorsReader.read(r)
+        #expect(ContinuousClock.now - start < .seconds(2))
+        #expect(f.tensors.count == 40_000)
+        #expect(f.headerSize > 3_000_000)
+        #expect(r.bytesFetched <= f.headerSize + 64 * 1024)  // first 64 KiB chunk + one read of the header
+    }
+
     @Test func safetensorsInvalidJSON() {
         rejects(.invalidHeader("not valid JSON")) { try summary(SafetensorsBuilder.file(rawHeader: Array(#"{"a": [1, 2"#.utf8))) }
     }
 
     @Test func safetensorsInvalidUTF8() {
         rejects(.invalidHeader("not valid UTF-8")) { try summary(SafetensorsBuilder.file(rawHeader: [0x7B, 0x22, 0xC3, 0x28, 0x22, 0x7D])) }
+        // Well-formed JSON apart from the bad byte sequence inside a string value.
+        rejects(.invalidHeader("not valid UTF-8")) { try summary(SafetensorsBuilder.file(rawHeader: Array(#"{"a":""#.utf8) + [0xC3, 0x28] + Array(#""}"#.utf8))) }
     }
 
     @Test func safetensorsWrongShapes() {

@@ -22,6 +22,8 @@ public enum Limits {
     public static let maxTensorCount: UInt64 = 200_000
     /// Dimensions per GGUF tensor (ggml's GGML_MAX_DIMS).
     public static let maxTensorDims: UInt32 = 4
-    /// Size of a safetensors JSON header (the reference implementation uses the same 100 MB cap).
-    public static let maxSafetensorsHeader: UInt64 = 100_000_000
+    /// Size of a safetensors JSON header. The header is held once and parsed into a Foundation object graph, which
+    /// costs several times its size (a 16 MB header of 150 K tensors peaks near 110 MB in the CLI), so this is a preview-sized
+    /// cap, well below the reference loader's 100 MB: real headers are under 2 MB, about 100 bytes per tensor.
+    public static let maxSafetensorsHeader: UInt64 = 16 << 20
 }

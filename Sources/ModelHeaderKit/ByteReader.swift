@@ -48,7 +48,9 @@ public enum ModelHeaderError: Error, Equatable, CustomStringConvertible {
 public final class ByteReader {
     public let size: UInt64
     public private(set) var offset: UInt64 = 0
-    private let fetch: (UInt64, Int) throws -> [UInt8]
+    private let fetch: (UInt64, Int) throws -> Data
+    /// Bytes read from the underlying source so far (tests use it to check nothing is read twice).
+    private(set) var bytesFetched: UInt64 = 0
     private var buffer: [UInt8] = []
     private var bufferStart: UInt64 = 0
     private static let chunk = 64 * 1024
@@ -57,10 +59,13 @@ public final class ByteReader {
 
     public init(bytes: [UInt8]) {
         size = UInt64(bytes.count)
-        fetch = { off, n in Array(bytes[Int(off)..<Int(off) + n]) }
+        fetch = { off, n in Data(bytes[Int(off)..<Int(off) + n]) }
     }
 
-    public convenience init(data: Data) { self.init(bytes: [UInt8](data)) }
+    public init(data: Data) {
+        size = UInt64(data.count)
+        fetch = { off, n in data.subdata(in: Int(off)..<Int(off) + n) }
+    }
 
     /// Reads lazily from the handle; only the ranges the parser asks for are read.
     public init(fileHandle: FileHandle) throws {
@@ -70,7 +75,7 @@ public final class ByteReader {
                 try fileHandle.seek(toOffset: off)
                 let d = try fileHandle.read(upToCount: n) ?? Data()
                 guard d.count == n else { throw ModelHeaderError.truncated(offset: off + UInt64(d.count)) }
-                return [UInt8](d)
+                return d
             } catch let e as ModelHeaderError { throw e } catch { throw ModelHeaderError.io(error.localizedDescription) }
         }
     }
@@ -78,13 +83,22 @@ public final class ByteReader {
     /// Returns exactly n bytes or throws `truncated`; n is validated before any allocation.
     public func bytes(_ n: UInt64) throws -> [UInt8] {
         guard n <= remaining else { throw ModelHeaderError.truncated(offset: size) }
-        if n >= UInt64(Self.chunk), !buffered(n) {
-            let out = try fetch(offset, Int(n))
-            offset += n
-            return out
-        }
+        if n >= UInt64(Self.chunk), !buffered(n) { return [UInt8](try data(n)) }
         let start = try advance(n)
         return Array(buffer[start..<start + Int(n)])
+    }
+
+    /// Exactly n bytes as `Data`, read straight from the source (no buffering, no extra copy); for large blocks.
+    public func data(_ n: UInt64) throws -> Data {
+        guard n <= remaining else { throw ModelHeaderError.truncated(offset: size) }
+        let out = try load(offset, Int(n))
+        offset += n
+        return out
+    }
+
+    private func load(_ off: UInt64, _ n: Int) throws -> Data {
+        bytesFetched += UInt64(n)
+        return try fetch(off, n)
     }
 
     private func buffered(_ n: UInt64) -> Bool { offset >= bufferStart && offset + n <= bufferStart + UInt64(buffer.count) }
@@ -94,7 +108,7 @@ public final class ByteReader {
         guard n <= remaining else { throw ModelHeaderError.truncated(offset: size) }
         if !buffered(n) {
             bufferStart = offset
-            buffer = try fetch(offset, Int(min(UInt64(Self.chunk), remaining)))
+            buffer = [UInt8](try load(offset, Int(min(UInt64(Self.chunk), remaining))))
         }
         let start = Int(offset - bufferStart)
         offset += n
