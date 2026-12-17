@@ -5,7 +5,7 @@ Quick Look for local AI model files: select a `.gguf` or `.safetensors` file in 
 > Demo gif: _placeholder_. A 5-10 s Finder recording (select the bundled fixture, press Space) is still to be recorded.
 
 ModelPeek reads only the file header, so a 40 GB model previews as fast as a 100 KB one, and the parser is written to
-survive malformed or hostile files. The same parser ships as a Swift package (`ModelHeaderKit`) and a small CLI (`modelpeek`).
+reject malformed or hostile files with an error instead of crashing (see "Known limitations"). The same parser ships as a Swift package (`ModelHeaderKit`) and a small CLI (`modelpeek`).
 
 ## Screenshots
 
@@ -97,13 +97,22 @@ let html = HTMLRenderer.render(summary)   // self-contained page, every file str
 
 Lower-level access: `GGUFReader.read(_:)` and `SafetensorsReader.read(_:)` over a `ByteReader`.
 
+## Known limitations
+
+These come from an independent code review and are being fixed:
+- The "8 items kept" limit applies per array, so deeply nested arrays in a crafted file can keep far more values than intended.
+- A safetensors header close to the 100 MB cap is copied and parsed several times, so memory use can spike.
+- A single string over 1 MiB makes the whole preview fail instead of being clipped.
+- JSON output escapes ASCII control characters but passes DEL, C1 and bidi characters through unchanged.
+- The Finder Space-bar preview has not been checked by hand on every macOS version, and the demo gif is a placeholder.
+
 ## Safety design
 
 - **Header-only reads.** A buffered `ByteReader` reads the ranges the parser asks for from a file handle; tensor data is never read and the file is never loaded whole.
-- **No trust in length fields.** Every length and count is checked against a limit and against the bytes actually left in the file before anything is allocated or looped over. Lying files give a typed `ModelHeaderError`, never a crash, hang or huge allocation.
+- **No trust in length fields.** Every length and count is checked against a limit and against the bytes actually left in the file before anything is allocated or looped over. Lying files give a typed `ModelHeaderError` instead of a crash. The limits bound memory and time but are not tight: a crafted file of a few tens of MB can still make the parser keep or visit millions of values, and a safetensors header (up to 100 MB) is held in memory several times.
 - **Escaped output.** The HTML page has inline CSS only: no script, no images, no remote resources, and every value from the file is HTML-escaped. CLI text output escapes control and bidi characters.
 - **Sandboxed extension.** The Quick Look extension runs in the App Sandbox with read access only to the file being previewed.
-- **Tests.** 67 tests, including truncation at every byte offset, `UInt64.max` lengths and counts, overflowing shapes, invalid JSON and UTF-8, deep nesting and 5,000 seeded random and mutated files, each case timed under one second.
+- **Tests.** 67 tests, including truncation at every byte offset, `UInt64.max` lengths and counts, overflowing shapes, invalid JSON and UTF-8, deep nesting and 5,000 seeded random and mutated files, with time and memory bounds asserted per case (a generous 512 MB ceiling for the largest ones, not a tight limit).
 
 | Limit | Value |
 |---|---|
